@@ -18,21 +18,50 @@ Every number comes with a 95% bootstrap confidence interval, and class probabili
 
 ## Results
 
-The full tables are generated into [`results/RESULTS.md`](results/RESULTS.md) by the notebook.
+Single run (seed 42), BRISC 2025 official split, 1,000 test images. Full tables: [`results/RESULTS.md`](results/RESULTS.md).
 
-| | BRISC test (all) | BRISC test (clean) | BDNeuro-MRI (external) |
+### 1. About 1 in 10 BRISC test images is already in the training set
+
+| | Test images | Share |
+|---|---|---|
+| Exact pixel-for-pixel copies of a training image | **101** | **10.1%** |
+| Exact or near-identical copies (NCC ≥ 0.97) | 108 | 10.8% |
+| ...of which meningioma | 99 of 306 meningioma test images | 32% |
+| Copied pairs with conflicting labels | 0 | |
+
+The rate barely moves with the threshold (10.3–10.8% for NCC 0.97–0.995), so it is not an artefact of the
+detector. The borderline pairs (NCC ≈ 0.97) are neighbouring slices of the same scan, not exact copies.
+
+### 2. The leak inflates scores, but much less than a naive comparison suggests
+
+Segmentation (Dice on tumour images, 95% CI):
+
+| Model | All test | Clean test (892) | Leaked test (108) |
 |---|---|---|---|
-| Classification accuracy (multi-task) | _run notebook_ | _run notebook_ | _run notebook_ |
-| Macro-F1 (multi-task) | | | |
-| Macro-F1 (classification-only) | | | |
-| Dice on tumour images (multi-task) | | | n/a (no masks) |
+| Multi-task | 0.876 (0.865–0.888) | 0.864 (0.852–0.876) | 0.959 (0.955–0.964) |
+| Segmentation-only | 0.875 (0.864–0.887) | 0.864 (0.851–0.876) | 0.956 (0.949–0.962) |
 
-**Duplicate audit:** _N_ of 1,000 test images have a copy in train (_see `results/audit_summary.json`_).
+Leaked images score about 0.09 Dice higher than clean ones, but almost all of them are meningiomas,
+which are easier to segment (Dice 0.94 vs 0.77 for glioma). Re-weighting the clean images to the same
+tumour mix, the leaked images score only **+0.023 Dice** higher (0.956 vs 0.933, segmentation-only model).
+Leakage inflates whole-test Dice by about 0.01.
 
-<!-- After running: paste 1-2 sentences on the main finding here, e.g. whether accuracy drops on the
-clean subset and on BDNeuro, and whether the multi-task model transfers better than classification-only. -->
+### 3. Classification is saturated; multi-task learning is free
 
-| Predictions (best, median and worst Dice) | Duplicate pairs found by the audit |
+| Model | Accuracy | Macro-F1 (95% CI) | Dice |
+|---|---|---|---|
+| Multi-task | **0.997** | 0.997 (0.994–1.000) | **0.876** |
+| Classification-only | 0.996 | 0.997 (0.992–0.999) | n/a |
+| Segmentation-only | n/a | n/a | 0.875 |
+
+3 errors in 1,000 (two pituitary and one glioma predicted as meningioma); all 140 no-tumour slices correct,
+and no false tumour regions on them. One shared network does both tasks as well as two specialised ones.
+
+### 4. External hospital data (BDNeuro-MRI)
+
+_Pending: the trained models will be tested on BDNeuro-MRI, with images that also occur in BRISC removed._
+
+| Predictions (worst, median and best Dice; misclassified) | Train/test duplicates found by the audit |
 |---|---|
 | ![examples](results/figures/examples_brisc_test.png) | ![duplicates](results/figures/train_test_duplicate_examples.png) |
 
