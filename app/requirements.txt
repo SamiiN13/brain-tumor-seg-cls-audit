@@ -1,8 +1,12 @@
-torch>=2.2
+# CPU-only PyTorch keeps the online demo small (no CUDA download)
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.5.1+cpu
+torchvision==0.20.1+cpu
 segmentation-models-pytorch>=0.3.4
 albumentations>=2.0
 opencv-python-headless>=4.8
-numpy
+numpy<2.3
+pandas
 pyyaml
-streamlit>=1.35
+streamlit>=1.40
 huggingface_hub

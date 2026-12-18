@@ -7,7 +7,6 @@ import numpy as np
 import pandas as pd
 import torch
 from albumentations.pytorch import ToTensorV2
-from sklearn.model_selection import StratifiedGroupKFold
 from torch.utils.data import Dataset
 
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
@@ -79,6 +78,8 @@ def make_val_split(train_df: pd.DataFrame, groups: pd.Series | None, val_frac: f
     `groups` maps image id -> duplicate-group id (from the audit). Without it,
     every image is its own group.
     """
+    from sklearn.model_selection import StratifiedGroupKFold  # imported here so the demo app does not need sklearn
+
     g = train_df.id.map(groups).fillna(-1 - train_df.id) if groups is not None else train_df.id
     n_splits = max(2, round(1 / val_frac))
     sgkf = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=seed)

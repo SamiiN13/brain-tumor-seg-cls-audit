@@ -161,8 +161,19 @@ pip install -e ".[app]"
 streamlit run app/streamlit_app.py
 ```
 
-To put it online: upload `model.pt` to a Hugging Face model repo, deploy `app/streamlit_app.py` on
-Streamlit Community Cloud, and set the `HF_REPO_ID` environment variable (e.g. `SamiiN13/brisc-multitask-unet`).
+Online: upload `model.pt` to a Hugging Face model repo, deploy `app/streamlit_app.py` on Streamlit
+Community Cloud (Python 3.12), and add the secret `HF_REPO_ID = "<user>/<repo>"`. The app installs
+CPU-only PyTorch from `app/requirements.txt`.
+
+### Repeated runs
+
+```bash
+python -m brainmri.seeds --runs-dir runs --out results
+```
+
+Combines runs named `<config>_s<seed>`: mean ± SD across seeds, a paired multi-task vs
+classification-only comparison (McNemar per seed, bootstrap CI of the seed-averaged difference) and a
+class-stratified bootstrap CI for the leakage effect.
 
 ### Tests
 
@@ -189,6 +200,7 @@ src/brainmri/
   evaluate.py    metrics on every test set, calibration, figures
   metrics.py     Dice/IoU, macro-F1, AUROC, ECE, bootstrap CIs, temperature scaling
   report.py      results/RESULTS.md across runs
+  seeds.py       statistics across repeated runs (seeds)
   export.py      slim fp16 checkpoint for the app
   demo.py        single-image inference used by the app
 configs/         multitask.yaml, cls_only.yaml, seg_only.yaml

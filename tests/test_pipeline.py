@@ -9,6 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -134,3 +135,51 @@ def test_mask_binarisation_handles_0_1_and_0_255():
     m01 = np.array([[0, 1], [1, 0]], np.uint8)
     assert binarise_mask(m255).tolist() == [[0, 1], [1, 0]]
     assert binarise_mask(m01).tolist() == [[0, 1], [1, 0]]
+
+
+def _fake_run(root, name, labels, correct, dice=None, sets=("bdneuro_no_overlap",)):
+    import numpy as np
+
+    d = root / name / "eval"
+    d.mkdir(parents=True)
+    metrics = {"sets": {}}
+    for ts in sets:
+        n = len(labels)
+        pred = np.where(correct, labels, (labels + 1) % 4)
+        df = pd.DataFrame({"id": np.arange(n), "label": labels, "pred": pred,
+                           "dice": dice if dice is not None else np.full(n, np.nan)})
+        df.to_csv(d / f"predictions_{ts}.csv", index=False)
+        metrics["sets"][ts] = {"classification": {"accuracy": float(correct.mean()), "macro_f1": float(correct.mean())}}
+    (d / "metrics.json").write_text(json.dumps(metrics))
+
+
+def test_seed_aggregation_and_tests(tmp_path):
+    import numpy as np
+
+    from brainmri.seeds import find_runs, leakage_effect, paired_comparison, summary_table
+
+    rng = np.random.default_rng(0)
+    labels = rng.integers(0, 4, 400)
+    for s in (42, 43, 44):
+        _fake_run(tmp_path, f"multitask_s{s}", labels, rng.random(400) < 0.95)
+        _fake_run(tmp_path, f"cls_only_s{s}", labels, rng.random(400) < 0.85)
+    runs = find_runs(tmp_path)
+    assert sorted(runs["multitask"]) == [42, 43, 44]
+    tab = summary_table(runs)
+    assert (tab.n_seeds == 3).all()
+    c = paired_comparison(runs, "multitask", "cls_only", "bdneuro_no_overlap", n_boot=300)
+    assert 0.05 < c["seed_averaged_difference"] < 0.15
+    lo, hi = c["seed_averaged_difference_ci95"]
+    assert lo > 0 and lo < c["seed_averaged_difference"] < hi
+    assert all(r["mcnemar_p"] < 0.05 for r in c["per_seed"])
+
+    # leakage: contaminated images are mostly class 1 (easier), plus a true +0.03 boost
+    clean = pd.DataFrame({"id": range(600), "label": np.repeat([0, 1, 2], 200),
+                          "dice": np.concatenate([rng.normal(0.75, .05, 200), rng.normal(0.93, .03, 200),
+                                                  rng.normal(0.88, .04, 200)])})
+    cont = pd.DataFrame({"id": range(600, 700), "label": [1] * 90 + [2] * 10,
+                         "dice": np.concatenate([rng.normal(0.96, .03, 90), rng.normal(0.91, .04, 10)])})
+    r = leakage_effect(clean, cont, n_boot=300)
+    assert r["raw_difference"] > 0.08          # naive gap looks big
+    assert 0.015 < r["difference"] < 0.045     # class-matched gap is the true ~0.03
+    assert r["ci95"][0] < r["difference"] < r["ci95"][1]

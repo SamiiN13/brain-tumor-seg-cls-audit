@@ -22,18 +22,26 @@ from brainmri.constants import CLASSES  # noqa: E402
 from brainmri.demo import load_exported, overlay, predict_image  # noqa: E402
 
 LABELS = {"glioma": "Glioma", "meningioma": "Meningioma", "pituitary": "Pituitary tumour", "no_tumor": "No tumour"}
-HF_REPO_ID = os.environ.get("HF_REPO_ID", "")  # e.g. "SamiiN13/brisc-multitask-unet"
+def _hf_repo_id() -> str:
+    """HF model repo with model.pt: Streamlit secret or environment variable HF_REPO_ID."""
+    try:
+        if "HF_REPO_ID" in st.secrets:
+            return str(st.secrets["HF_REPO_ID"])
+    except Exception:  # no secrets file locally
+        pass
+    return os.environ.get("HF_REPO_ID", "")
 
 
 @st.cache_resource
 def load_model():
     path = ROOT / "app" / "model.pt"
-    if not path.exists() and HF_REPO_ID:
+    repo = _hf_repo_id()
+    if not path.exists() and repo:
         from huggingface_hub import hf_hub_download
 
-        path = Path(hf_hub_download(HF_REPO_ID, "model.pt"))
+        path = Path(hf_hub_download(repo, "model.pt"))
     if not path.exists():
-        st.error("No model found. Put model.pt in app/ or set the HF_REPO_ID environment variable.")
+        st.error("No model found. Put model.pt in app/ or set the HF_REPO_ID secret (Hugging Face repo holding model.pt).")
         st.stop()
     return load_exported(path)
 
