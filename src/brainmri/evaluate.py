@@ -46,6 +46,7 @@ def _eval_set(name, df, model, cfg, device, temp, out, tta, n_boot):
         res["segmentation"] = seg_summary(p["dice"], p["iou"], p["pred_area"], p["target_empty"], p["has_mask"],
                                           n_boot=n_boot)
 
+    res["per_class"] = per_class(p, probs)
     pred = pd.DataFrame({"id": p["id"], "label": p["label"], "pred": probs.argmax(1),
                          **{f"p_{c}": probs[:, i] for i, c in enumerate(CLASSES)},
                          "dice": p["dice"], "iou": p["iou"], "pred_area": p["pred_area"]})
@@ -55,6 +56,39 @@ def _eval_set(name, df, model, cfg, device, temp, out, tta, n_boot):
         plot_reliability(probs[p["label"] >= 0], p["label"][p["label"] >= 0], out / f"reliability_{name}.png",
                          title=name)
     return res, pred
+
+
+def per_class(p: dict, probs: np.ndarray) -> dict:
+    """Accuracy and Dice for each true class (needed to compare subsets with different class mixes)."""
+    out = {}
+    pred = probs.argmax(1)
+    for c, name in enumerate(CLASSES):
+        m = p["label"] == c
+        if not m.any():
+            continue
+        d = p["dice"][m]
+        d = d[~np.isnan(d)]
+        out[name] = {"n": int(m.sum()), "accuracy": float((pred[m] == c).mean()),
+                     "dice": float(d.mean()) if len(d) else None}
+    return out
+
+
+def class_matched_dice(clean: dict, cont: dict) -> dict | None:
+    """Clean-subset Dice re-weighted to the contaminated subset's class mix.
+
+    If leakage did not matter, the contaminated Dice should be close to this number.
+    """
+    num = den = 0.0
+    for name, c in cont.items():
+        if c.get("dice") is None or clean.get(name, {}).get("dice") is None:
+            continue
+        num += c["n"] * clean[name]["dice"]
+        den += c["n"]
+    if den == 0:
+        return None
+    cont_d = sum(c["n"] * c["dice"] for c in cont.values() if c.get("dice") is not None) / den
+    return {"contaminated_dice": cont_d, "clean_dice_reweighted_to_same_class_mix": num / den,
+            "difference": cont_d - num / den}
 
 
 def to_markdown(metrics: dict, run_name: str) -> str:
@@ -79,7 +113,24 @@ def to_markdown(metrics: dict, run_name: str) -> str:
             f(c.get("ece")), f(s.get("dice"), s.get("dice_ci95")), f(s.get("iou")),
             f(s.get("false_detection_rate_on_no_tumour")) + " |"]))
     lines += ["", f"Temperature fitted on validation: {metrics['temperature']:.3f}. "
-                  "Brackets: 95% bootstrap CI."]
+                  "Brackets: 95% bootstrap CI.", "", "**Per class** (accuracy / Dice):", "",
+              "| test set | " + " | ".join(CLASSES) + " |", "|---|" + "---|" * len(CLASSES)]
+    for name, r in metrics["sets"].items():
+        pc = r.get("per_class", {})
+        cells = []
+        for c in CLASSES:
+            if c not in pc:
+                cells.append("–")
+                continue
+            acc = f"{pc[c]['accuracy']:.3f}" if metrics.get("has_cls") else "–"
+            dice = f"{pc[c]['dice']:.3f}" if pc[c].get("dice") is not None else "–"
+            cells.append(f"{acc} / {dice} (n={pc[c]['n']})")
+        lines.append(f"| {name} | " + " | ".join(cells) + " |")
+    cm = metrics.get("class_matched_leakage_check")
+    if cm:
+        lines += ["", f"**Leakage check, same class mix:** contaminated Dice {cm['contaminated_dice']:.3f} vs "
+                      f"clean Dice re-weighted to the contaminated class mix {cm['clean_dice_reweighted_to_same_class_mix']:.3f} "
+                      f"(difference {cm['difference']:+.3f})."]
     return "\n".join(lines)
 
 
@@ -135,7 +186,8 @@ def main() -> None:
             if drop is not None:
                 sets[f"{name}_no_overlap"] = ext[~ext.id.isin(drop)]
 
-    metrics = {"run": run.name, "epoch": ckpt["epoch"], "temperature": temp, "tta": args.tta, "sets": {}}
+    metrics = {"run": run.name, "epoch": ckpt["epoch"], "temperature": temp, "tta": args.tta,
+               "has_cls": cfg["w_cls"] > 0, "sets": {}}
     for name, df in sets.items():
         if df.empty:
             continue
@@ -144,6 +196,10 @@ def main() -> None:
         if name == "brisc_test" and cfg["w_seg"] > 0:
             plot_overlays(model, df, pred, cfg, device, out / "examples_brisc_test.png")
 
+    sm = metrics["sets"]
+    if cfg["w_seg"] > 0 and "brisc_test_clean" in sm and "brisc_test_contaminated" in sm:
+        metrics["class_matched_leakage_check"] = class_matched_dice(sm["brisc_test_clean"]["per_class"],
+                                                                    sm["brisc_test_contaminated"]["per_class"])
     write_json(metrics, out / "metrics.json")
     md = to_markdown(metrics, run.name)
     (out / "metrics.md").write_text(md)

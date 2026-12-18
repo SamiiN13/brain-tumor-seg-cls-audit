@@ -128,6 +128,8 @@ def run_audit(index: pd.DataFrame, out_dir: str | Path, external: pd.DataFrame |
         "test_with_near_or_exact_copy_in_train": int(te.test_has_copy_in_train.sum()),
         "test_with_exact_copy_in_train": int(te.test_has_exact_copy_in_train.sum()),
         "pct_test_with_copy_in_train": round(100 * te.test_has_copy_in_train.mean(), 2) if len(te) else 0.0,
+        "test_contaminated_by_class": te[te.test_has_copy_in_train].class_name.value_counts().to_dict(),
+        "test_exact_copies_by_class": te[te.test_has_exact_copy_in_train].class_name.value_counts().to_dict(),
         "train_test_pairs": int(len(cross)),
         "train_test_pairs_with_label_conflict": int(cross.label_conflict.sum()) if len(cross) else 0,
         "train_images_in_duplicate_groups": int(tr.group.duplicated(keep=False).sum()),
@@ -192,7 +194,7 @@ def plot_examples(cross: pd.DataFrame, out: str | Path = "examples.png", n: int 
         axes[r, 0].text(-0.05, 0.5, f"NCC {p.ncc:.3f}", transform=axes[r, 0].transAxes,
                         rotation=90, va="center", ha="right", fontsize=8)
     fig.suptitle(title, fontsize=9)
-    fig.tight_layout()
+    fig.tight_layout(rect=(0, 0, 1, 0.97))
     fig.savefig(out, dpi=150)
     plt.close(fig)
 

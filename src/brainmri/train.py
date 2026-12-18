@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import math
 import time
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -121,8 +122,10 @@ def train(cfg: dict, index: pd.DataFrame, groups: pd.Series | None, out: Path, d
             torch.nn.utils.clip_grad_norm_(model.parameters(), 5.0)
             scaler.step(opt)
             scaler.update()
-            sched.step()
-            run += float(loss)
+            with warnings.catch_warnings():  # harmless: AMP may skip the very first optimizer step
+                warnings.simplefilter("ignore", UserWarning)
+                sched.step()
+            run += float(loss.detach())
             for k in parts:
                 parts[k] += lp[k]
             n += 1
