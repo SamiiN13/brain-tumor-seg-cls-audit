@@ -1,0 +1,166 @@
+# Brain Tumour MRI: Multi-Task Segmentation + Classification, Audited
+
+A U-Net with a shared ResNet-34 encoder that **segments** the tumour and **classifies** the slice
+(glioma, meningioma, pituitary, no tumour) on **BRISC 2025**. The model is the easy part; the project
+asks whether the usual ~99% accuracy on this kind of benchmark can be trusted:
+
+1. **Duplicate audit.** How many BRISC *test* images have an exact or near-identical copy in *train*?
+   The model is scored separately on the **clean** and **contaminated** parts of the test set.
+2. **External test.** The model is trained on BRISC only, then tested on **BDNeuro-MRI**, brain MRI
+   from a hospital in Bangladesh, with images that also occur in BRISC removed.
+3. **Does multi-task learning help?** The same network and training code, run three ways:
+   multi-task, classification-only and segmentation-only.
+
+Every number comes with a 95% bootstrap confidence interval, and class probabilities are calibrated
+(temperature scaling on the validation split).
+
+> Research and portfolio project. Not a medical device and not for diagnosis.
+
+## Results
+
+The full tables are generated into [`results/RESULTS.md`](results/RESULTS.md) by the notebook.
+
+| | BRISC test (all) | BRISC test (clean) | BDNeuro-MRI (external) |
+|---|---|---|---|
+| Classification accuracy (multi-task) | _run notebook_ | _run notebook_ | _run notebook_ |
+| Macro-F1 (multi-task) | | | |
+| Macro-F1 (classification-only) | | | |
+| Dice on tumour images (multi-task) | | | n/a (no masks) |
+
+**Duplicate audit:** _N_ of 1,000 test images have a copy in train (_see `results/audit_summary.json`_).
+
+<!-- After running: paste 1-2 sentences on the main finding here, e.g. whether accuracy drops on the
+clean subset and on BDNeuro, and whether the multi-task model transfers better than classification-only. -->
+
+| Predictions (best, median and worst Dice) | Duplicate pairs found by the audit |
+|---|---|
+| ![examples](results/figures/examples_brisc_test.png) | ![duplicates](results/figures/train_test_duplicate_examples.png) |
+
+## What is different from a standard BRISC project
+
+- **Masks are linked by image content, not file name.** BRISC's `classification_task/` and
+  `segmentation_task/` folders are numbered independently, so matching by file name silently drops
+  most masks. `brainmri.indexing` links them by exact pixel hash, then by a strict perceptual-hash +
+  correlation check, and reports how many links each method made.
+- **No-tumour slices supervise segmentation too.** Their mask is known to be empty, which teaches the
+  model not to hallucinate tumours. The false-detection rate on no-tumour slices is reported.
+- **Official split, duplicate-aware validation.** Training uses BRISC's own train/test split; the
+  validation split is carved from train so that no duplicate group sits on both sides.
+- **Honest evaluation.** Bootstrap confidence intervals, calibration (ECE, reliability diagrams),
+  tumour-vs-no-tumour sensitivity and specificity, clean/contaminated test subsets and an external test set.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[BRISC 2025<br/>classification_task + segmentation_task] --> B[indexing<br/>link masks by content]
+    B --> C[audit<br/>pHash + dHash + NCC<br/>duplicate groups]
+    X[BDNeuro-MRI] --> C
+    C --> D[train x3<br/>multi-task / cls-only / seg-only]
+    D --> E[evaluate<br/>test all / clean / contaminated / external]
+    E --> F[results/RESULTS.md<br/>figures, demo model]
+```
+
+| Component | Choice |
+|---|---|
+| Network | U-Net, ResNet-34 encoder (ImageNet), classification head on the deepest features (`segmentation_models_pytorch`) |
+| Loss | BCE + soft Dice (segmentation), cross-entropy with label smoothing 0.05 (classification), equal weights |
+| Training | 256×256, AdamW, warm-up + cosine schedule, mixed precision, early stopping on validation (macro-F1 + Dice)/2 |
+| Augmentation | flips, ±15° rotation, scale/shift, brightness/contrast, light noise |
+| Evaluation | flip test-time augmentation, temperature scaling fitted on validation, 1,000-sample bootstrap CIs |
+
+## Run it
+
+### On Kaggle (free GPU, recommended)
+
+Open [`notebooks/kaggle_run.ipynb`](notebooks/kaggle_run.ipynb) on Kaggle, turn on GPU and Internet,
+attach the `brisc2025` dataset (and BDNeuro-MRI, uploaded as a private dataset), then *Run all*.
+It downloads `results.zip` with the tables, figures and the exported model.
+
+### Locally or step by step
+
+```bash
+pip install -e .
+
+python -m brainmri.indexing --data-root /path/to/brisc2025 --out outputs/index.csv
+python -m brainmri.external --root /path/to/BDNeuro-MRI --name bdneuro --out outputs/bdneuro_index.csv
+python -m brainmri.audit --index outputs/index.csv --external-index outputs/bdneuro_index.csv --out outputs/audit
+
+python -m brainmri.train --config configs/multitask.yaml --audit-dir outputs/audit --out runs/multitask
+python -m brainmri.evaluate --run runs/multitask --audit-dir outputs/audit --tta \
+    --external bdneuro=outputs/bdneuro_index.csv --external-groups outputs/audit/external_groups.csv
+
+python -m brainmri.report --runs runs/multitask runs/cls_only runs/seg_only --audit-dir outputs/audit
+```
+
+### Demo app
+
+```bash
+python -m brainmri.export --run runs/multitask --out app/model.pt
+pip install -e ".[app]"
+streamlit run app/streamlit_app.py
+```
+
+To put it online: upload `model.pt` to a Hugging Face model repo, deploy `app/streamlit_app.py` on
+Streamlit Community Cloud, and set the `HF_REPO_ID` environment variable (e.g. `SamiiN13/brisc-multitask-unet`).
+
+### Tests
+
+```bash
+pytest -q
+```
+
+The tests build a small synthetic dataset with BRISC's quirks (independently numbered task folders,
+re-encoded copies, planted train/test leaks, an external set with overlapping images) and run the whole
+pipeline on CPU: linking, audit, all three training modes, evaluation, report, export and the demo's inference.
+
+## Repository layout
+
+```
+src/brainmri/
+  indexing.py    scan BRISC, link classification images to masks by content
+  hashing.py     file/pixel hashes, perceptual hashes, thumbnails
+  audit.py       duplicate pairs, groups, clean/contaminated flags, figures
+  external.py    index any folder-per-class dataset (BDNeuro-MRI, Kaggle-style sets)
+  data.py        dataset, augmentations, duplicate-aware validation split
+  model.py       multi-task U-Net
+  losses.py      BCE + Dice + cross-entropy, with switches for single-task baselines
+  train.py       training loop
+  evaluate.py    metrics on every test set, calibration, figures
+  metrics.py     Dice/IoU, macro-F1, AUROC, ECE, bootstrap CIs, temperature scaling
+  report.py      results/RESULTS.md across runs
+  export.py      slim fp16 checkpoint for the app
+  demo.py        single-image inference used by the app
+configs/         multitask.yaml, cls_only.yaml, seg_only.yaml
+notebooks/       kaggle_run.ipynb
+app/             Streamlit demo
+tests/           synthetic end-to-end tests
+```
+
+## Data
+
+- **BRISC 2025**: 6,000 contrast-enhanced T1 MRI slices with radiologist-reviewed masks (5,000 train / 1,000 test).
+  Fateh et al., *Scientific Data* (2026), doi:10.1038/s41597-026-06753-y. Kaggle: `briscdataset/brisc2025`.
+- **BDNeuro-MRI**: 5,941 T1 contrast-enhanced brain MRI images from a hospital in Bangladesh, same four classes.
+  Mendeley Data, doi:10.17632/zwr4ntf94j.
+
+Datasets are not included in this repository; follow each dataset's licence.
+
+## Limitations
+
+- Duplicates are detected on 2D slices by image similarity. Without patient IDs, two different slices
+  from the same patient can still sit in train and test; the clean subset is an upper bound on cleanliness.
+- The audit thresholds trade missed copies against false matches. The summary reports results at
+  several thresholds, and `borderline_pairs_check_by_eye.png` shows the closest calls for manual checking.
+- BDNeuro-MRI has no masks, so segmentation is only evaluated on BRISC.
+- Single 2D slices, single sequence (T1 contrast-enhanced). No 3D context.
+
+## Acknowledgements
+
+Inspired by CSE428 (Image Processing) course projects at BRAC University. Built with
+[segmentation_models_pytorch](https://github.com/qubvel-org/segmentation_models.pytorch),
+[Albumentations](https://albumentations.ai) and [ImageHash](https://github.com/JohannesBuchner/imagehash).
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). Author: Samiha Nowshin.

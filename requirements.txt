@@ -1,0 +1,11 @@
+torch>=2.2
+segmentation-models-pytorch>=0.3.4
+albumentations>=2.0
+opencv-python-headless>=4.8
+imagehash>=4.3
+numpy
+pandas
+scikit-learn
+matplotlib
+pyyaml
+tqdm

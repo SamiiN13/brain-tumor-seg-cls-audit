@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "brainmri"
+version = "0.1.0"
+description = "Multi-task brain tumour MRI segmentation + classification on BRISC, with a train/test duplicate audit and an external hospital test set"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [{name = "Samiha Nowshin"}]
+dependencies = [
+  "torch>=2.2",
+  "segmentation-models-pytorch>=0.3.4",
+  "albumentations>=2.0",
+  "opencv-python-headless>=4.8",
+  "imagehash>=4.3",
+  "numpy",
+  "pandas",
+  "scikit-learn",
+  "matplotlib",
+  "pyyaml",
+  "tqdm",
+]
+
+[project.optional-dependencies]
+app = ["streamlit>=1.35", "huggingface_hub"]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
