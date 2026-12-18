@@ -1,0 +1,21 @@
+# Segmentation only: same network and training, classification loss switched off
+name: seg_only
+arch: unet
+encoder: resnet34
+encoder_weights: imagenet
+dropout: 0.2
+img_size: 256
+batch_size: 16
+epochs: 40
+patience: 8
+lr: 3.0e-4
+encoder_lr_mult: 0.5
+weight_decay: 1.0e-4
+warmup_steps: 300
+w_seg: 1.0
+w_cls: 0.0
+label_smoothing: 0.05
+val_frac: 0.1
+num_workers: 2
+amp: true
+seed: 42
