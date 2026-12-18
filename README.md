@@ -71,7 +71,14 @@ flowchart LR
 
 ## Run it
 
-### On Kaggle (free GPU, recommended)
+### On Google Colab (free GPU, no account verification)
+
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/SamiiN13/brain-tumor-seg-cls-audit/blob/main/notebooks/colab_run.ipynb)
+
+Choose a T4 GPU runtime, then *Run all*. BRISC is downloaded automatically, and results are saved to
+Google Drive, so a disconnected session can be resumed by running again.
+
+### On Kaggle
 
 Open [`notebooks/kaggle_run.ipynb`](notebooks/kaggle_run.ipynb) on Kaggle, turn on GPU and Internet,
 attach the `brisc2025` dataset (and BDNeuro-MRI, uploaded as a private dataset), then *Run all*.
