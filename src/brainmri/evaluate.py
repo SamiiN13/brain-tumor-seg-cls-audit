@@ -46,7 +46,7 @@ def _eval_set(name, df, model, cfg, device, temp, out, tta, n_boot):
         res["segmentation"] = seg_summary(p["dice"], p["iou"], p["pred_area"], p["target_empty"], p["has_mask"],
                                           n_boot=n_boot)
 
-    res["per_class"] = per_class(p, probs)
+    res["per_class"] = per_class(p, probs, has_cls=cfg["w_cls"] > 0, has_seg=cfg["w_seg"] > 0)
     pred = pd.DataFrame({"id": p["id"], "label": p["label"], "pred": probs.argmax(1),
                          **{f"p_{c}": probs[:, i] for i, c in enumerate(CLASSES)},
                          "dice": p["dice"], "iou": p["iou"], "pred_area": p["pred_area"]})
@@ -58,7 +58,7 @@ def _eval_set(name, df, model, cfg, device, temp, out, tta, n_boot):
     return res, pred
 
 
-def per_class(p: dict, probs: np.ndarray) -> dict:
+def per_class(p: dict, probs: np.ndarray, has_cls: bool = True, has_seg: bool = True) -> dict:
     """Accuracy and Dice for each true class (needed to compare subsets with different class mixes)."""
     out = {}
     pred = probs.argmax(1)
@@ -68,8 +68,10 @@ def per_class(p: dict, probs: np.ndarray) -> dict:
             continue
         d = p["dice"][m]
         d = d[~np.isnan(d)]
-        out[name] = {"n": int(m.sum()), "accuracy": float((pred[m] == c).mean()),
-                     "dice": float(d.mean()) if len(d) else None}
+        # a head that was not trained gives meaningless numbers: leave them out
+        out[name] = {"n": int(m.sum()),
+                     "accuracy": float((pred[m] == c).mean()) if has_cls else None,
+                     "dice": float(d.mean()) if (has_seg and len(d)) else None}
     return out
 
 
@@ -122,7 +124,7 @@ def to_markdown(metrics: dict, run_name: str) -> str:
             if c not in pc:
                 cells.append("–")
                 continue
-            acc = f"{pc[c]['accuracy']:.3f}" if metrics.get("has_cls") else "–"
+            acc = f"{pc[c]['accuracy']:.3f}" if pc[c].get("accuracy") is not None else "–"
             dice = f"{pc[c]['dice']:.3f}" if pc[c].get("dice") is not None else "–"
             cells.append(f"{acc} / {dice} (n={pc[c]['n']})")
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
