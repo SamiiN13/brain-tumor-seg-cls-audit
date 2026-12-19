@@ -135,9 +135,20 @@ def leakage_effect(clean: pd.DataFrame, cont: pd.DataFrame, n_boot: int = 2000, 
             "raw_difference": float(cont.dice.mean() - clean.dice.mean())}
 
 
+def _trains_segmentation(run: Path) -> bool:
+    """False for runs whose segmentation loss was switched off: their Dice is meaningless."""
+    f = run / "config.yaml"
+    if not f.exists():
+        return True
+    import yaml
+
+    return float(yaml.safe_load(f.read_text()).get("w_seg", 1.0)) > 0
+
+
 def leakage_all(runs, n_boot: int = 2000) -> dict:
     out = {}
     for cfg, seeds in runs.items():
+        seeds = {s: r for s, r in seeds.items() if _trains_segmentation(r)}
         per, cleans, conts = [], [], []
         for s, r in sorted(seeds.items()):
             cl, co = _pred(r, "brisc_test_clean"), _pred(r, "brisc_test_contaminated")
